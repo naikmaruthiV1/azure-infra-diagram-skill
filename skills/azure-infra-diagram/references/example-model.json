@@ -1,0 +1,109 @@
+{
+  "title": "Contoso – Microsoft Azure Infrastructure Architecture",
+  "subtitle": "Tenant contoso.com · Primary region UK South · DR region UK West · Hub-and-spoke on Azure Virtual WAN with secured hubs · 4 subscriptions, 7 VNets",
+  "stamp": "Infrastructure diagram · as-built · December 2026",
+  "file_name": "Contoso_Azure_Infrastructure",
+  "external": {
+    "title": "On-premises, partners & internet",
+    "boxes": [
+      {"key": "office", "title": "Head office – Manchester", "icon": "building", "color": "er", "weight": 1,
+       "items": [
+         {"icon": "building", "title": "Head office LAN", "text": "User and printer VLANs; DHCP relayed to Azure domain controllers."},
+         {"icon": "fortigate", "title": "Edge firewall pair", "text": "Primary egress; ExpressRoute and VPN termination on the WAN side."}
+       ]},
+      {"key": "partners", "title": "Partner networks (site-to-site VPN)", "icon": "partner", "color": "s2s", "weight": 1.4, "columns": 2,
+       "items": [
+         {"icon": "partner", "title": "Payroll provider", "text": "VPN site site-uks-payroll · IKEv2"},
+         {"icon": "partner", "title": "Managed SOC", "text": "VPN sites site-uks-soc-1 / -2 · log forwarding"},
+         {"icon": "partner", "title": "Print vendor", "text": "VPN site site-uks-print"},
+         {"icon": "building", "title": "Branch – Leeds", "text": "VPN to both hubs"}
+       ]},
+      {"key": "users", "title": "Remote users", "icon": "users", "color": "p2s", "weight": 0.9,
+       "items": [{"icon": "vpnclient", "title": "Point-to-site VPN", "text": "Entra ID authentication · profile deployed by Intune"}]},
+      {"key": "inet", "title": "Internet & public edge", "icon": "globe", "color": "inet", "weight": 1.6,
+       "items": [
+         {"type": "table", "icon": "cloud", "title": "Edge provider – DNS, WAF & load balancing", "color": "#f38020",
+          "text": "Public zones are proxied through the edge provider and load-balanced to Application Gateways in both regions.",
+          "columns": [{"title": "Public domain", "width": 0.3}, {"title": "Origin", "width": 0.45, "mono": true}, {"title": "Distribution", "width": 0.25}],
+          "rows": [["www.contoso.com", "UKS agw-web-uks · 203.0.113.10\nUKW agw-web-ukw · 203.0.113.20", "80% UKS / 20% UKW"],
+                   ["shop.contoso.com", "UKS agw-shop-uks · 203.0.113.11", "100% UKS"],
+                   ["contoso.co.uk", "—", "Redirect → www.contoso.com"]]},
+         {"type": "row", "tiles": [
+           {"icon": "globe", "title": "External clients", "text": "SFTP server: 198.51.100.5 (UK South) · 198.51.100.6 (UK West)"},
+           {"icon": "web", "title": "SaaS integrations", "text": "Inbound webhooks via Front Door"}]}
+       ]}
+    ]
+  },
+  "hubs": [
+    {"key": "uks", "region": "uks", "title": "Virtual WAN hub – vhub-uks (UK South · primary)", "color": "uks", "width": 1600,
+     "subtitle": "Address space 10.10.0.0/23 · Secured hub · all traffic → Azure Firewall",
+     "region_label": "4 VNet connections",
+     "tiles": [
+       {"key": "er", "icon": "er", "title": "ExpressRoute gateway", "text": "er-uks · 1 Gbps Standard", "color": "er"},
+       {"key": "vpn", "icon": "vgw", "title": "S2S VPN gateway", "text": "vpngw-uks · 5 VPN sites", "color": "s2s"},
+       {"key": "p2s", "icon": "vpnclient", "title": "P2S gateway", "text": "p2sgw-uks", "color": "p2s"},
+       {"key": "fw", "icon": "fw", "title": "Azure Firewall Premium", "text": "afw-uks · zones 1-3 · DNAT + SNAT egress", "color": "inet",
+        "ips": ["192.0.2.10", "192.0.2.11", "192.0.2.12"], "ip_label": "Public IP addresses – UK South (3)"}
+     ]},
+    {"key": "ukw", "region": "ukw", "title": "Virtual WAN hub – vhub-ukw (UK West · DR)", "color": "ukw",
+     "subtitle": "Address space 10.20.0.0/23 · Secured hub", "region_label": "2 VNet connections",
+     "tiles": [
+       {"key": "er", "icon": "er", "title": "ExpressRoute GW", "text": "er-ukw", "color": "er"},
+       {"key": "vpn", "icon": "vgw", "title": "S2S VPN GW", "text": "vpngw-ukw", "color": "s2s"},
+       {"key": "fw", "icon": "fw", "title": "Azure Firewall Premium", "text": "afw-ukw", "color": "inet", "ips": ["192.0.2.20"]}
+     ]}
+  ],
+  "vwan": {"title": "vwan-contoso", "text": "Virtual WAN (Standard) · Connectivity subscription", "link_label": "Hub-to-hub"},
+  "connections": [
+    {"from": "office", "to": ["uks", "er"], "kind": "er", "label": "ExpressRoute"},
+    {"from": "office", "to": ["ukw", "er"], "kind": "er", "label": "ExpressRoute"},
+    {"from": "partners", "to": ["uks", "vpn"], "kind": "s2s", "label": "S2S VPN"},
+    {"from": "partners", "to": ["ukw", "vpn"], "kind": "s2s", "label": "S2S VPN"},
+    {"from": "users", "to": ["uks", "p2s"], "kind": "p2s", "label": "P2S VPN"},
+    {"from": "inet", "to": ["uks", "fw"], "kind": "inet", "label": "Inbound DNAT (SFTP 22)"}
+  ],
+  "regions": [
+    {"key": "uks", "title": "UK South – primary region", "subtitle": "VNets 10.10.x.x", "color": "uks",
+     "columns": [
+       [{"name": "Connectivity", "id": "00000000-0000-0000-0000-000000000001",
+         "vnets": [
+           {"name": "vnet-identity-uks", "cidr": "10.10.4.0/27", "role": "Identity", "state": "hub", "dns": "DNS: 10.10.4.4, 10.10.4.5",
+            "subnets": [["snet-dcs", "10.10.4.0/28", "dc01, dc02 (AD DS / DNS)", "vm"]],
+            "peerings": [{"name": "peer-identity-to-bastion", "remote": "vnet-bastion-uks", "remote_subscription": "Connectivity", "scope": "reg", "scope_label": "Regional · UK South", "forwarded": true, "state": "Connected"}]},
+           {"name": "vnet-bastion-uks", "cidr": "10.10.5.0/26", "role": "Bastion", "state": "peer",
+            "subnets": [["AzureBastionSubnet", "10.10.5.0/26", "bas-uks (Standard)", "bastion"]],
+            "peerings": [
+              {"name": "peer-bastion-to-identity", "remote": "vnet-identity-uks", "remote_subscription": "Connectivity", "scope": "reg", "scope_label": "Regional · UK South", "forwarded": true, "state": "Connected"},
+              {"name": "peer-bastion-to-app", "remote": "vnet-app-uks", "remote_subscription": "Production", "scope": "reg", "scope_label": "Regional · UK South", "forwarded": true, "state": "Connected"}]}
+         ],
+         "services": [["kv", "Key Vault", "kv-conn-uks"], ["law", "Log Analytics", "law-platform-uks"]]}],
+       [{"name": "Production", "id": "00000000-0000-0000-0000-000000000002",
+         "vnets": [
+           {"name": "vnet-app-uks", "cidr": "10.10.16.0/22", "role": "Applications", "state": "hub",
+            "subnets": [["snet-web", "10.10.16.0/24", "vm-web01, vm-web02", "vm"], ["snet-sql", "10.10.17.0/24", "sql01 (SQL Server VM)", "sqlvm"]],
+            "peerings": [{"name": "peer-app-to-bastion", "remote": "vnet-bastion-uks", "remote_subscription": "Connectivity", "scope": "reg", "scope_label": "Regional · UK South", "forwarded": true, "state": "Connected"}]},
+           {"name": "vnet-sandbox", "cidr": "172.16.0.0/16", "role": "Isolated", "state": "none",
+            "subnets": [["default", "172.16.0.0/24", "VM with public IP:\n• vm-test01 → public IP 198.51.100.40 (vm-test01-ip)", "vm"]]}
+         ],
+         "services": [["rsv", "Azure Site Recovery", "rsv-prod-uks → UK West"], ["sa", "Storage", "stprodfiles (GRS)"]]}]
+     ]},
+    {"key": "ukw", "title": "UK West – DR region", "subtitle": "VNets 10.20.x.x", "color": "ukw",
+     "columns": [[{"name": "Production (DR)", "id": "00000000-0000-0000-0000-000000000002",
+                   "vnets": [{"name": "vnet-app-ukw", "cidr": "10.20.16.0/22", "role": "ASR target", "state": "hub",
+                              "subnets": [["snet-web · snet-sql", "10.20.16.0/24 · 10.20.17.0/24", "Failover VMs keep the same host octets", "subnet"]]}],
+                   "services": [["rsv", "Site Recovery vault", "rsv-prod-ukw"]]}]]}
+  ],
+  "global": {"title": "Tenant-wide, identity, security & operations services", "columns": 3,
+    "tiles": [
+      {"icon": "entra", "title": "Entra ID – contoso.com", "text": "Conditional Access · PIM"},
+      {"icon": "fwmgr", "title": "Azure Firewall Manager", "text": "Parent policy for both hubs"},
+      {"icon": "sentinel", "title": "Microsoft Sentinel", "text": "law-sentinel"}
+    ]},
+  "notes": [
+    "All spoke traffic is inspected by the regional Azure Firewall in the secured hub.",
+    "UK West mirrors UK South host octets so failed-over VMs keep their addressing."
+  ],
+  "html": {
+    "observations": [["Isolated sandbox", "vnet-sandbox is not hub-connected and its VM has a public IP."]]
+  }
+}
